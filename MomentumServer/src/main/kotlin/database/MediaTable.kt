@@ -1,5 +1,5 @@
 package com.example.database
-
+//TODO: изменить newSuspended на suspended, внутри роутов обернуть все в один вызов newSuspended
 import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.dao.id.EntityID
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
@@ -9,6 +9,9 @@ import org.jetbrains.exposed.sql.select
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.jetbrains.exposed.sql.update
 import java.util.UUID
+
+import kotlinx.coroutines.Dispatchers
+import org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction
 
 
 enum class UploadingStatus(val value: String) {
@@ -35,46 +38,44 @@ data class MediaModel(
 )
 
 object MediaTable : Table(name = "media") {
-    private val id = uuid("id")
+    internal val id = uuid("id")
     internal val userId = uuid("user_id")
-    private val mediaType = varchar("media_type", length = 16)
-    private val mimeType = varchar("mime_type", length = 150)
-    private val status = varchar("status", length = 20).default("UPLOADING")
+    internal val mediaType = varchar("media_type", length = 16)
+    internal val mimeType = varchar("mime_type", length = 150)
+    internal val status = varchar("status", length = 20).default("UPLOADING")
     internal val objectKey = varchar("object_key", length = 1024).uniqueIndex("ok_uq")
-    private val sizeBytes = long("size_bytes")
-    private val durationMs = long("duration_ms").nullable()
+    internal val sizeBytes = long("size_bytes")
+    internal val durationMs = long("duration_ms").nullable()
 
     override val primaryKey = PrimaryKey(id)
 
-    fun insertNewMedia(media: MediaModel) {
-        transaction {
-            MediaTable.insert {
-                it[id] = media.id
-                it[userId] = media.userId
-                it[mediaType] = media.mediaType.value
-                it[mimeType] = media.mimeType
-                it[objectKey] = media.objectKey
-                it[sizeBytes] = media.sizeBytes
-                it[durationMs] = media.duration
-            }
+    suspend fun insertNewMedia(media: MediaModel): Unit = newSuspendedTransaction(Dispatchers.IO) {
+        MediaTable.insert {
+            it[id] = media.id
+            it[userId] = media.userId
+            it[mediaType] = media.mediaType.value
+            it[mimeType] = media.mimeType
+            it[objectKey] = media.objectKey
+            it[sizeBytes] = media.sizeBytes
+            it[durationMs] = media.duration
         }
     }
 
-    fun changeStatus(media: MediaModel) {
+    suspend fun changeStatus(media: MediaModel): Unit = newSuspendedTransaction(Dispatchers.IO)  {
         if(media.status != null){
-            changeStatus(media.id, media.status)
-        }
-    }
-
-    fun changeStatus(mediaId: UUID, status: UploadingStatus) {
-        transaction {
-            MediaTable.update({ MediaTable.id eq mediaId }) {
-                it[MediaTable.status] = status.value
+            MediaTable.update({MediaTable.id eq media.id}){
+                it[MediaTable.status] = media.status.value
             }
         }
     }
 
-    fun getObjectKeyOfPost(mediaId: UUID): String? = transaction {
+    suspend fun changeStatus(mediaId: UUID, status: UploadingStatus): Unit = newSuspendedTransaction(Dispatchers.IO) {
+        MediaTable.update({ MediaTable.id eq mediaId }) {
+            it[MediaTable.status] = status.value
+        }
+    }
+
+    suspend fun getObjectKeyOfPost(mediaId: UUID): String? = newSuspendedTransaction(Dispatchers.IO) {
             MediaTable
                 .select(MediaTable.objectKey)
                 .where { MediaTable.id eq mediaId }
@@ -82,12 +83,11 @@ object MediaTable : Table(name = "media") {
                 .singleOrNull()
         }
 
-    fun deleteMedia(mediaId: UUID): Boolean = transaction {
-        val rowsDeleted = MediaTable.deleteWhere { MediaTable.id eq mediaId }
-        rowsDeleted > 0
+    suspend fun deleteMedia(mediaId: UUID): Boolean = newSuspendedTransaction(Dispatchers.IO) {
+        MediaTable.deleteWhere { MediaTable.id eq mediaId } > 0
     }
 
-    fun getMediaById(mediaId: UUID): MediaModel? = transaction {
+    suspend fun getMediaById(mediaId: UUID): MediaModel? = newSuspendedTransaction(Dispatchers.IO) {
         MediaTable
             .selectAll()
             .where { MediaTable.id eq mediaId }
@@ -106,17 +106,14 @@ object MediaTable : Table(name = "media") {
             .singleOrNull()
     }
 
-    fun getMediaKeys(userId: UUID): List<String> {
-        val userMedia = MediaTable.selectAll()
+    suspend fun getMediaKeys(userId: UUID): List<String> = newSuspendedTransaction(Dispatchers.IO) {
+        MediaTable.selectAll()
             .where { MediaTable.userId eq userId }
             .toList()
-
-        return userMedia.map { it[MediaTable.objectKey] }
+            .map{it[MediaTable.objectKey]}
     }
 
-    fun deleteAllMedia(userId: UUID): Boolean {
-        return transaction {
-            MediaTable.deleteWhere { MediaTable.userId eq userId }
-        } > 0
+    suspend fun deleteAllMedia(userId: UUID): Boolean = newSuspendedTransaction(Dispatchers.IO){
+        MediaTable.deleteWhere { MediaTable.userId eq userId } > 0
     }
 }

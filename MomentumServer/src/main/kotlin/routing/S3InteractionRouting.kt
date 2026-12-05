@@ -21,6 +21,9 @@ import io.ktor.server.routing.post
 import org.jetbrains.exposed.sql.transactions.transaction
 import java.time.Duration
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction
+import org.jetbrains.exposed.sql.*
 
 fun Route.s3Routes(jwtService: JwtService){ // TODO доделать удаление FAILED ссылок из медиа
 
@@ -95,6 +98,7 @@ fun Route.s3Routes(jwtService: JwtService){ // TODO доделать удале�
         }
 
         post("/status-upload") {
+            //TODO: заменить блокирующие вызовы PostsTable и PostActionsTable после их перевода на suspend
             val principal = call.principal<JWTPrincipal>() ?: return@post call.respond(HttpStatusCode.Unauthorized)
 
             val body = call.receive<S3UpdateStatusDTO>()
@@ -104,8 +108,9 @@ fun Route.s3Routes(jwtService: JwtService){ // TODO доделать удале�
 
             when (body.status) {
                 UploadingStatus.READY -> {
-                    val postCreated = transaction {
-                        MediaTable.changeStatus(mediaId, body.status)
+                    val postCreated = newSuspendedTransaction(Dispatchers.IO) {
+
+                        MediaTable.update({ MediaTable.id eq mediaId }) { it[MediaTable.status] = body.status.value }
                         val existingPost = PostsTable.getPostByMediaId(mediaId)
                         if (existingPost == null) {
                             val postId = UUID.randomUUID()
@@ -176,17 +181,32 @@ fun Route.s3Routes(jwtService: JwtService){ // TODO доделать удале�
         }
 
         post("/get-friends-media") {
+            //TODO: заменить блокирующие вызовы PostsTable и PostActionsTable после их перевода на suspend
             val principal = call.principal<JWTPrincipal>() ?: return@post call.respond(HttpStatusCode.Unauthorized)
             val userId = UUID.fromString(principal.subject)
 
             val listOfFriends = Friendships.getFriendsWithDetails(userId)
-            val listToSend = transaction {
+            val listToSend = newSuspendedTransaction(Dispatchers.IO) {
                 val result = mutableListOf<PostDTO>()
 
                 listOfFriends.forEach { friend ->
                     val posts = PostsTable.getPostsOfUser(UUID.fromString(friend.userId))
                     posts.forEach { post ->
-                        val media = MediaTable.getMediaById(post.mediaId)
+                        val media = MediaTable.selectAll()
+                            .where { MediaTable.id eq post.mediaId }
+                            .map { row ->
+                                MediaModel(
+                                    id = row[MediaTable.id],
+                                    userId = row[MediaTable.userId],
+                                    mediaType = MediaType.valueOf(row[MediaTable.mediaType]),
+                                    mimeType = row[MediaTable.mimeType],
+                                    status = UploadingStatus.valueOf(row[MediaTable.status].uppercase()),
+                                    objectKey = row[MediaTable.objectKey],
+                                    sizeBytes = row[MediaTable.sizeBytes],
+                                    duration = row[MediaTable.durationMs]
+                                )
+                            }
+                            .singleOrNull()
                         val reactions = PostActionsTable.getAllPostReactions(userId, post.id)
 
                         if(media != null){

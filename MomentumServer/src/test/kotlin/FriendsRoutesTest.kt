@@ -16,12 +16,6 @@ import io.ktor.serialization.kotlinx.json.*
 
 class FriendsRoutesTest {
 
-    private fun ApplicationTestBuilder.jsonClient() = createClient {
-        install(ContentNegotiation) {
-            json()
-        }
-    }
-
     @Test
     fun `incoming request contains avatar url when sender has active avatar`() = testApplication {
         application { module(TestAppConfig.create()) }

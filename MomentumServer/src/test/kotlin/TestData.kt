@@ -6,6 +6,14 @@ import com.example.database.AvatarsTable
 import com.example.database.FriendRequests
 import com.example.database.Friendships
 import com.example.Models.AvatarsModel
+import com.example.database.MediaTable
+import com.example.database.PostsTable
+import com.example.database.PostActionsTable
+import com.example.database.MediaModel
+import com.example.database.MediaType
+import com.example.database.UploadingStatus
+import com.example.database.PostModel
+import com.example.Models.PostActionModel
 import com.example.tokens.JwtService
 import com.example.routing.compareUuidAsPostgres
 import kotlinx.coroutines.runBlocking
@@ -56,4 +64,33 @@ object TestData {
 
     fun generateToken(userId: UUID, sessionId: UUID = UUID.randomUUID()): String =
         jwtService.createAccessToken(userId.toString(), sessionId.toString())
+
+    fun createMedia(
+        userId: UUID,
+        mediaType: MediaType = MediaType.IMAGE,
+        status: UploadingStatus = UploadingStatus.UPLOADING,
+        objectKey: String = "posts/$userId/${UUID.randomUUID()}"
+    ): UUID = runBlocking {
+        val mediaId = UUID.randomUUID()
+        MediaTable.insertNewMedia(
+            MediaModel(
+                id = mediaId,
+                userId = userId,
+                mediaType = mediaType,
+                mimeType = "image/png",
+                status = status,
+                objectKey = objectKey,
+                sizeBytes = 1024
+            )
+        )
+        mediaId
+    }
+
+    fun createPost(userId: UUID, mediaId: UUID, title: String = "test"): UUID = runBlocking {
+        val postId = UUID.randomUUID()
+        PostsTable.insertNewPost(
+            PostModel(postId, userId, title, true, createdAt = null, mediaId)
+        )
+        postId
+    }
 }
