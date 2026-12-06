@@ -12,6 +12,9 @@ import org.jetbrains.exposed.sql.UUIDColumnType
 import org.jetbrains.exposed.sql.deleteWhere
 import java.util.UUID
 
+import kotlinx.coroutines.Dispatchers
+import org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction
+
 data class PostModel(
     val id: UUID,
     val userId: UUID,
@@ -25,28 +28,26 @@ data class PostModel(
 object PostsTable : Table("posts") {
     internal val id = uuid("id")
     internal val userId = uuid("user_id")
-    private val createdAt = timestampWithTimeZone("created_at")
-    private val text = varchar("text", 120).nullable()
-    private val inUse = bool("in_use").default(true)
-    private val mediaId = uuid("media_id")
-    private val viewerIds = array("viewer_ids", UUIDColumnType()).nullable()
+    internal val createdAt = timestampWithTimeZone("created_at")
+    internal val text = varchar("text", 120).nullable()
+    internal val inUse = bool("in_use").default(true)
+    internal val mediaId = uuid("media_id")
+    internal val viewerIds = array("viewer_ids", UUIDColumnType()).nullable()
 
     override val primaryKey = PrimaryKey(id)
 
-    fun insertNewPost(postModel: PostModel) {
-        transaction {
-            PostsTable.insert {
+    suspend fun insertNewPost(postModel: PostModel): Unit = newSuspendedTransaction(Dispatchers.IO) {
+        PostsTable.insert {
                 it[id] = postModel.id
                 it[userId] = postModel.userId
                 it[text] = postModel.title
                 it[inUse] = postModel.inUse
                 it[mediaId] = postModel.mediaId
                 it[viewerIds] = postModel.viewerIds
-            }
         }
     }
 
-    fun getPostsOfUser(userId: UUID): List<PostModel> = transaction {
+    suspend fun getPostsOfUser(userId: UUID): List<PostModel> = newSuspendedTransaction(Dispatchers.IO) {
             PostsTable.selectAll()
                 .where { (PostsTable.userId eq userId) and (PostsTable.inUse eq true) }
                 .map { row ->
@@ -62,12 +63,11 @@ object PostsTable : Table("posts") {
                 }
         }
 
-    fun deletePost(postId: UUID): Boolean = transaction {
-        val rowsDeleted = PostsTable.deleteWhere { PostsTable.id eq postId }
-        rowsDeleted > 0
+    suspend fun deletePost(postId: UUID): Boolean = newSuspendedTransaction(Dispatchers.IO) {
+        PostsTable.deleteWhere { PostsTable.id eq postId } > 0
     }
 
-    fun getPostById(postId: UUID): PostModel? = transaction {
+    suspend fun getPostById(postId: UUID): PostModel? = newSuspendedTransaction(Dispatchers.IO) {
         PostsTable
             .selectAll()
             .where { PostsTable.id eq postId }
@@ -85,7 +85,7 @@ object PostsTable : Table("posts") {
             .singleOrNull()
     }
 
-    fun getPostByMediaId(mediaId: UUID): PostModel? = transaction {
+    suspend fun getPostByMediaId(mediaId: UUID): PostModel? = newSuspendedTransaction(Dispatchers.IO) {
         val posts = PostsTable
             .selectAll()
             .where { PostsTable.mediaId eq mediaId }
@@ -107,18 +107,14 @@ object PostsTable : Table("posts") {
         posts.firstOrNull()
     }
 
-    fun getPostsIds(userId: UUID): List<UUID> {
-        return transaction {
-            PostsTable.select(PostsTable.id)
-                .where { PostsTable.userId eq userId }
-                .map { it[PostsTable.id] }
-        }
+    suspend fun getPostsIds(userId: UUID): List<UUID> =  newSuspendedTransaction(Dispatchers.IO){
+        PostsTable.select(PostsTable.id)
+            .where { PostsTable.userId eq userId }
+            .map { it[PostsTable.id] }
     }
 
-    fun deleteAllPosts(userId: UUID): Boolean {
-        return transaction {
-            PostsTable.deleteWhere { PostsTable.userId eq userId }
-        } > 0
+    suspend fun deleteAllPosts(userId: UUID): Boolean = newSuspendedTransaction(Dispatchers.IO){
+        PostsTable.deleteWhere { PostsTable.userId eq userId } > 0
     }
 
 }

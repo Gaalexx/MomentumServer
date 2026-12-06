@@ -1,5 +1,5 @@
 package com.example.database
-//TODO: изменить newSuspended на suspended, внутри роутов обернуть все в один вызов newSuspended
+
 import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.dao.id.EntityID
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq

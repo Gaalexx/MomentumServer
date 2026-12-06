@@ -111,11 +111,37 @@ fun Route.s3Routes(jwtService: JwtService){ // TODO доделать удале�
                     val postCreated = newSuspendedTransaction(Dispatchers.IO) {
 
                         MediaTable.update({ MediaTable.id eq mediaId }) { it[MediaTable.status] = body.status.value }
-                        val existingPost = PostsTable.getPostByMediaId(mediaId)
+
+                        val posts = PostsTable
+                            .selectAll()
+                            .where { PostsTable.mediaId eq mediaId }
+                            .map { row ->
+                                PostModel(
+                                    id = row[PostsTable.id],
+                                    userId = row[PostsTable.userId],
+                                    title = row[PostsTable.text] ?: "",
+                                    inUse = row[PostsTable.inUse],
+                                    createdAt = row[PostsTable.createdAt].toString(),
+                                    mediaId = row[PostsTable.mediaId],
+                                    viewerIds = row[PostsTable.viewerIds]
+                                )
+                            }
+                        if (posts.size > 1) {
+                            println("[WARN] Multiple posts found for mediaId $mediaId, using the first one")
+                        }
+
+                        val existingPost = posts.firstOrNull()
                         if (existingPost == null) {
                             val postId = UUID.randomUUID()
-                            val post = PostModel(postId, userId, body.title ?: "", true, createdAt = null, mediaId)
-                            PostsTable.insertNewPost(post)
+                            PostsTable.insert {
+                                it[PostsTable.id] = postId
+                                it[PostsTable.userId] = userId
+                                it[PostsTable.text] = body.title ?: ""
+                                it[PostsTable.inUse] = true
+                                it[PostsTable.mediaId] = mediaId
+                                it[PostsTable.viewerIds] = null
+                            }
+
                             true
                         } else {
                             println("[INFO] Skipping duplicate READY status for media $mediaId")
@@ -190,7 +216,19 @@ fun Route.s3Routes(jwtService: JwtService){ // TODO доделать удале�
                 val result = mutableListOf<PostDTO>()
 
                 listOfFriends.forEach { friend ->
-                    val posts = PostsTable.getPostsOfUser(UUID.fromString(friend.userId))
+                    val posts = PostsTable.selectAll()
+                        .where { (PostsTable.userId eq UUID.fromString(friend.userId)) and (PostsTable.inUse eq true) }
+                        .map { row ->
+                            PostModel(
+                                row[PostsTable.id],
+                                row[PostsTable.userId],
+                                row[PostsTable.text] ?: "",
+                                row[PostsTable.inUse],
+                                row[PostsTable.createdAt].toString(),
+                                row[PostsTable.mediaId],
+                                row[PostsTable.viewerIds]
+                            )
+                        }
                     posts.forEach { post ->
                         val media = MediaTable.selectAll()
                             .where { MediaTable.id eq post.mediaId }

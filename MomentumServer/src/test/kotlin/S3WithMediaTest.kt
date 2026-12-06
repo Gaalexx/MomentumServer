@@ -23,7 +23,7 @@ import java.util.UUID
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.serialization.kotlinx.json.*
 
-class S3RoutesTest{
+class S3RoutesMediaTest{
 
     @Test
     fun `status-upload READY creates post exactly once`() = testApplication {
